@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Build a separate final Snapchat Memories library without changing sources."""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import time
+import traceback
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+
+from apply_history_metadata import (
+    coordinates,
+    all_html_entries,
+    history_queues,
+    indexed_media_paths,
+    media_type,
+    requested_timezone,
+    write_image_gps,
+    write_video_metadata,
+)
+from media_metadata import VIDEO_EXTENSIONS, ffmpeg_binary, set_file_dates, write_image_timestamp
+from processing_logger import ProcessingLogger
+from reconstruct_memories import reconstruct_image, reconstruct_video, temporary_path
+
+
+def output_path(source: Path, output_dir: Path) -> Path:
+    """Use one flat final library while removing only the Snapchat -main suffix."""
+    suffix = source.suffix
+    name = source.name[: -len(f"-main{suffix}")] + suffix
+    return output_dir / name
+
+
+def overlay_for(source: Path) -> Path:
+    return source.with_name(source.name[: -len(f"-main{source.suffix}")] + "-overlay.png")
+
+
+def progress(index: int, total: int, status: str, filename: str, detail: str = "") -> None:
+    """Show live work in the terminal; the complete detail remains in the log."""
+    suffix = f" - {detail}" if detail else ""
+    print(f"[{index:,}/{total:,}] {status:<9} {filename}{suffix}", flush=True)
+
+
+def build_one(
+    source: Path,
+    captured_utc: datetime,
+    location: tuple[float, float] | None,
+    pakistan_time: datetime,
+    output_dir: Path,
+    apply: bool,
+    ffmpeg: str | None,
+    log: ProcessingLogger,
+) -> tuple[str, str]:
+    """Create one metadata-correct final file; source files are read-only."""
+    kind = "video" if source.suffix.lower() in VIDEO_EXTENSIONS else "image"
+    destination = output_path(source, output_dir)
+    overlay = overlay_for(source)
+    fields: dict[str, object] = {
+        "source": source,
+        "overlay": overlay if overlay.is_file() else "none",
+        "output": destination,
+        "type": kind,
+        "json_utc": captured_utc.isoformat(sep=" "),
+        "pakistan_time": pakistan_time.isoformat(sep=" "),
+        "location": location or "unavailable",
+    }
+    if destination.exists():
+        log.event("SKIPPED", fields | {"reason": "output already exists"})
+        return "skipped", kind
+    if not apply:
+        log.event("PREVIEW", fields | {"reason": "dry run"})
+        return "previewed", kind
+    if kind == "video" and not ffmpeg:
+        log.event("FAILED", fields | {"reason": "FFmpeg not found in tools\\ or PATH"})
+        return "failed", kind
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temp = temporary_path(destination)
+    try:
+        if overlay.is_file():
+            if kind == "video":
+                note = reconstruct_video(source, overlay, destination, captured_utc, ffmpeg)
+            else:
+                note = reconstruct_image(source, overlay, destination)
+        else:
+            shutil.copy2(source, temp)
+            note = "no overlay; copied original media"
+
+        if kind == "image":
+            note = f"{note}; {write_image_timestamp(source, temp, pakistan_time)}"
+            note = f"{note}; {write_image_gps(temp, captured_utc, location)}" if location else f"{note}; no valid GPS location"
+        else:
+            note = f"{note}; {write_video_metadata(temp, captured_utc, location, ffmpeg)}"
+        set_file_dates(temp, captured_utc)
+        temp.replace(destination)
+        log.event("SUCCESS", fields | {"metadata": note})
+        return "success", kind
+    except Exception:
+        try:
+            if temp.exists():
+                temp.unlink()
+        except OSError:
+            pass
+        log.event("FAILED", fields | {"error": traceback.format_exc().replace("\n", "\\n")})
+        return "failed", kind
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Build a separate, metadata-correct final Snapchat Memories folder.")
+    parser.add_argument("--media-dir", type=Path, default=Path("memories"), help="Downloaded Memories folder (default: memories)")
+    parser.add_argument("--html", type=Path, action="append", help="Optional specific HTML file; repeat for multiple files. Default: all .html files under --media-dir")
+    parser.add_argument("--history", type=Path, default=Path("json/memories_history.json"), help="Memories History JSON file")
+    parser.add_argument("--output", type=Path, default=Path("fixed_memories"), help="Separate final output folder (default: fixed_memories)")
+    parser.add_argument("--apply", action="store_true", help="Build files; otherwise preview only")
+    parser.add_argument("--assume-export-order", action="store_true", help="Required with --apply because History JSON has no filenames")
+    args = parser.parse_args()
+    if not args.media_dir.is_dir() or not args.history.is_file():
+        parser.error("--media-dir must be a folder and --history must be a file")
+    if args.html and any(not html_path.is_file() for html_path in args.html):
+        parser.error("every --html path must be a file")
+    if args.output.resolve() == args.media_dir.resolve():
+        parser.error("--output must be separate from --media-dir")
+    if args.apply and not args.assume_export_order:
+        parser.error("--apply requires --assume-export-order; preview and review the log first")
+
+    pakistan_timezone = requested_timezone("Asia/Karachi")
+    args.output.mkdir(parents=True, exist_ok=True)
+    log = ProcessingLogger(args.output)
+    stats: Counter[str] = Counter()
+    started = time.monotonic()
+    try:
+        entries, html_files = all_html_entries(args.media_dir, args.html)
+        if not entries:
+            parser.error("no -main media entries were found in the selected HTML files")
+        paths_by_filename = indexed_media_paths(args.media_dir, entries)
+        queues = history_queues(args.history)
+        ffmpeg = ffmpeg_binary()
+        total = len(entries)
+        for index, (filename, date) in enumerate(entries, start=1):
+            paths = paths_by_filename.get(filename, [])
+            kind = media_type(filename)
+            if not paths:
+                stats["skipped"] += 1
+                log.event("SKIPPED", {"filename": filename, "reason": "file listed in HTML is not present"})
+                progress(index, total, "SKIPPED", filename, "file is not present")
+                continue
+            if len(paths) != 1 or not kind:
+                stats["skipped"] += 1
+                log.event("SKIPPED", {"filename": filename, "reason": "ambiguous path or unsupported media type"})
+                progress(index, total, "SKIPPED", filename, "ambiguous path or unsupported type")
+                continue
+            records = queues[(date, kind)]
+            if not records:
+                stats["skipped"] += 1
+                log.event("SKIPPED", {"source": paths[0], "reason": "no remaining History JSON record for this date/type"})
+                progress(index, total, "SKIPPED", filename, "no matching History record")
+                continue
+            record = records.popleft()
+            captured_utc = record["captured_utc"]
+            assert isinstance(captured_utc, datetime)
+            result, result_kind = build_one(
+                paths[0], captured_utc, coordinates(record["location"]), captured_utc.astimezone(pakistan_timezone),
+                args.output, args.apply, ffmpeg, log,
+            )
+            stats[result] += 1
+            if result == "success":
+                stats[f"success_{result_kind}s"] += 1
+            progress(index, total, result.upper(), filename, "overlay applied" if overlay_for(paths[0]).is_file() and result == "success" else "")
+        duration = time.monotonic() - started
+        summary = {
+            "html_files": len(html_files), "html_entries": len(entries), "success_images": stats["success_images"], "success_videos": stats["success_videos"],
+            "previewed": stats["previewed"], "skipped": stats["skipped"], "failed": stats["failed"], "duration_seconds": f"{duration:.2f}",
+        }
+        log.summary(summary)
+        print("Fixed Memories summary:", ", ".join(f"{key}={value}" for key, value in summary.items()))
+        print(f"Persistent log: {log.path}")
+        return 1 if stats["failed"] else 0
+    finally:
+        log.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

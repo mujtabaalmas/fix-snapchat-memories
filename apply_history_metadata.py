@@ -62,6 +62,31 @@ def html_entries(path: Path) -> list[tuple[str, str]]:
     return parser.entries
 
 
+def natural_sort_key(path: Path) -> list[object]:
+    """Sort memories2.html before memories10.html without extra packages."""
+    return [int(part) if part.isdecimal() else part.casefold() for part in re.split(r"(\d+)", path.name)]
+
+
+def all_html_entries(media_dir: Path, selected_html: list[Path] | None = None) -> tuple[list[tuple[str, str]], list[Path]]:
+    """Read every export HTML page and merge its entries oldest-to-newest.
+
+    Snapchat pages normally contain chronological ranges. Entries are sorted by
+    displayed date; entries with the same date retain their page/HTML order.
+    """
+    html_files = selected_html if selected_html else sorted(media_dir.rglob("*.html"), key=natural_sort_key)
+    entries_with_order: list[tuple[str, int, int, str]] = []
+    used_files: list[Path] = []
+    for page_order, html_path in enumerate(html_files):
+        if not html_path.is_file():
+            continue
+        entries = html_entries(html_path)
+        if entries:
+            used_files.append(html_path)
+            entries_with_order.extend((date, page_order, item_order, filename) for item_order, (filename, date) in enumerate(entries))
+    entries_with_order.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [(filename, date) for date, _, _, filename in entries_with_order], used_files
+
+
 def indexed_media_paths(media_dir: Path, entries: list[tuple[str, str]]) -> dict[str, list[Path]]:
     """Find HTML-listed filenames once, including pairs moved into subfolders."""
     wanted = {filename for filename, _ in entries}
