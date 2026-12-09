@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import time
 import traceback
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
@@ -107,6 +109,13 @@ def build_one(
         return "failed", kind
 
 
+def record_result(stats: Counter[str], result: tuple[str, str]) -> None:
+    status, kind = result
+    stats[status] += 1
+    if status == "success":
+        stats[f"success_{kind}s"] += 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build a separate, metadata-correct final Snapchat Memories folder.")
     parser.add_argument("--media-dir", type=Path, default=Path("memories"), help="Downloaded Memories folder (default: memories)")
@@ -115,6 +124,8 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=Path("fixed_memories"), help="Separate final output folder (default: fixed_memories)")
     parser.add_argument("--apply", action="store_true", help="Build files; otherwise preview only")
     parser.add_argument("--assume-export-order", action="store_true", help="Required with --apply because History JSON has no filenames")
+    parser.add_argument("--image-workers", type=int, default=min(4, os.cpu_count() or 1), help="Independent image workers during --apply (default: 4 maximum)")
+    parser.add_argument("--video-workers", type=int, default=1, help="Concurrent FFmpeg video workers during --apply (default: 1)")
     args = parser.parse_args()
     if not args.media_dir.is_dir() or not args.history.is_file():
         parser.error("--media-dir must be a folder and --history must be a file")
@@ -124,6 +135,8 @@ def main() -> int:
         parser.error("--output must be separate from --media-dir")
     if args.apply and not args.assume_export_order:
         parser.error("--apply requires --assume-export-order; preview and review the log first")
+    if args.image_workers < 1 or args.video_workers < 1:
+        parser.error("--image-workers and --video-workers must be at least 1")
 
     pakistan_timezone = requested_timezone("Asia/Karachi")
     args.output.mkdir(parents=True, exist_ok=True)
@@ -138,6 +151,7 @@ def main() -> int:
         queues = history_queues(args.history)
         ffmpeg = ffmpeg_binary()
         total = len(entries)
+        tasks: list[tuple[int, str, Path, datetime, tuple[float, float] | None, datetime]] = []
         for index, (filename, date) in enumerate(entries, start=1):
             paths = paths_by_filename.get(filename, [])
             kind = media_type(filename)
@@ -160,14 +174,34 @@ def main() -> int:
             record = records.popleft()
             captured_utc = record["captured_utc"]
             assert isinstance(captured_utc, datetime)
-            result, result_kind = build_one(
-                paths[0], captured_utc, coordinates(record["location"]), captured_utc.astimezone(pakistan_timezone),
-                args.output, args.apply, ffmpeg, log,
-            )
-            stats[result] += 1
-            if result == "success":
-                stats[f"success_{result_kind}s"] += 1
-            progress(index, total, result.upper(), filename, "overlay applied" if overlay_for(paths[0]).is_file() and result == "success" else "")
+            tasks.append((index, filename, paths[0], captured_utc, coordinates(record["location"]), captured_utc.astimezone(pakistan_timezone)))
+
+        def process_task(task: tuple[int, str, Path, datetime, tuple[float, float] | None, datetime]) -> tuple[tuple[int, str, Path, datetime, tuple[float, float] | None, datetime], tuple[str, str]]:
+            _, _, source, captured_utc, location, pakistan_time = task
+            return task, build_one(source, captured_utc, location, pakistan_time, args.output, args.apply, ffmpeg, log)
+
+        def finish(task: tuple[int, str, Path, datetime, tuple[float, float] | None, datetime], result: tuple[str, str]) -> None:
+            index, filename, source, _, _, _ = task
+            record_result(stats, result)
+            progress(index, total, result[0].upper(), filename, "overlay applied" if overlay_for(source).is_file() and result[0] == "success" else "")
+
+        if not args.apply:
+            for task in tasks:
+                _, result = process_task(task)
+                finish(task, result)
+        else:
+            image_tasks = [task for task in tasks if task[2].suffix.lower() not in VIDEO_EXTENSIONS]
+            video_tasks = [task for task in tasks if task[2].suffix.lower() in VIDEO_EXTENSIONS]
+            with ThreadPoolExecutor(max_workers=args.image_workers) as executor:
+                futures = [executor.submit(process_task, task) for task in image_tasks]
+                for future in as_completed(futures):
+                    task, result = future.result()
+                    finish(task, result)
+            with ThreadPoolExecutor(max_workers=args.video_workers) as executor:
+                futures = [executor.submit(process_task, task) for task in video_tasks]
+                for future in as_completed(futures):
+                    task, result = future.result()
+                    finish(task, result)
         duration = time.monotonic() - started
         summary = {
             "html_files": len(html_files), "html_entries": len(entries), "success_images": stats["success_images"], "success_videos": stats["success_videos"],

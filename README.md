@@ -67,6 +67,14 @@ The preview matches the exact filenames in `memories.html` with History JSON rec
 python build_fixed_memories.py --apply --assume-export-order
 ```
 
+By default, it processes up to four independent images at once and one video at a time. If your computer is powerful and has fast disk storage, use two video workers:
+
+```powershell
+python build_fixed_memories.py --apply --assume-export-order --image-workers 4 --video-workers 2
+```
+
+Keep `--video-workers 1` on slower computers; each video worker runs FFmpeg and uses substantial CPU/disk resources.
+
 The final files are created directly in:
 
 ```text
