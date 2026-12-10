@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from processing_logger import ProcessingLogger
+from .processing_logger import ProcessingLogger
 
 
 class ProcessingLoggerTests(unittest.TestCase):

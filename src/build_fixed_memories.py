@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
-from apply_history_metadata import (
+from .apply_history_metadata import (
     coordinates,
     all_html_entries,
     history_queues,
@@ -23,9 +23,9 @@ from apply_history_metadata import (
     write_image_gps,
     write_video_metadata,
 )
-from media_metadata import VIDEO_EXTENSIONS, ffmpeg_binary, set_file_dates, write_image_timestamp
-from processing_logger import ProcessingLogger
-from reconstruct_memories import reconstruct_image, reconstruct_video, temporary_path
+from .media_metadata import VIDEO_EXTENSIONS, ffmpeg_binary, set_file_dates, write_image_timestamp
+from .processing_logger import ProcessingLogger
+from .reconstruct_memories import reconstruct_image, reconstruct_video, temporary_path
 
 
 def output_path(source: Path, output_dir: Path) -> Path:

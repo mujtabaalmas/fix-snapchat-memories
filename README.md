@@ -13,6 +13,7 @@ Extract the Snapchat ZIP inside this project so these files exist:
 ```text
 memories\memories.html, memories1.html, memories2.html, and so on
 json\memories_history.json
+src\                            # Script implementation code
 ```
 
 Keep an untouched copy of the original Snapchat ZIP.
@@ -40,6 +41,8 @@ The project includes `tools\ffmpeg.exe` for videos. Do not delete it. Check it w
 .\tools\ffmpeg.exe -version
 ```
 
+All Python code is in `src`. Run commands from the project root with `python -m src.<script-name>`.
+
 ### 3. Check required files
 
 ```powershell
@@ -55,7 +58,7 @@ The first command must list one or more HTML files. The History JSON and FFmpeg 
 This only creates `fixed_memories\processing.log`; it does not create or change media files.
 
 ```powershell
-python build_fixed_memories.py
+python -m src.build_fixed_memories
 Get-Content fixed_memories\processing.log -Tail 50
 ```
 
@@ -64,13 +67,13 @@ The preview matches the exact filenames in `memories.html` with History JSON rec
 ### 5. Build the final folder
 
 ```powershell
-python build_fixed_memories.py --apply --assume-export-order
+python -m src.build_fixed_memories --apply --assume-export-order
 ```
 
 By default, it processes up to four independent images at once and one video at a time. If your computer is powerful and has fast disk storage, use two video workers:
 
 ```powershell
-python build_fixed_memories.py --apply --assume-export-order --image-workers 4 --video-workers 2
+python -m src.build_fixed_memories --apply --assume-export-order --image-workers 4 --video-workers 2
 ```
 
 Keep `--video-workers 1` on slower computers; each video worker runs FFmpeg and uses substantial CPU/disk resources.
@@ -119,8 +122,8 @@ Copy this whole project folder to their laptop, including `tools\ffmpeg.exe`. Ex
 This moves matching main/overlay pairs inside the original `memories` folder. It is not needed for `build_fixed_memories.py`.
 
 ```powershell
-python move_overlay_pairs.py memories
-python move_overlay_pairs.py memories --apply
+python -m src.move_overlay_pairs memories
+python -m src.move_overlay_pairs memories --apply
 ```
 
 ### Reconstruct overlays into another output folder
@@ -128,8 +131,8 @@ python move_overlay_pairs.py memories --apply
 This is an alternative to `fixed_memories`, not an extra required step.
 
 ```powershell
-python reconstruct_memories.py memories
-python reconstruct_memories.py memories --apply
+python -m src.reconstruct_memories memories
+python -m src.reconstruct_memories memories --apply
 ```
 
 ### Apply History metadata directly to original files
@@ -137,8 +140,8 @@ python reconstruct_memories.py memories --apply
 This changes the original `memories` files. Prefer `build_fixed_memories.py` instead.
 
 ```powershell
-python apply_history_metadata.py
-python apply_history_metadata.py --apply --assume-export-order
+python -m src.apply_history_metadata
+python -m src.apply_history_metadata --apply --assume-export-order
 ```
 
 ### Filename-only date repair
@@ -146,15 +149,15 @@ python apply_history_metadata.py --apply --assume-export-order
 Use only if there is no History JSON. It cannot recover the exact capture time, because filenames contain only a date.
 
 ```powershell
-python fix_memory_dates.py memories --time 12:00:00
-python fix_memory_dates.py memories --time 12:00:00 --apply
+python -m src.fix_memory_dates memories --time 12:00:00
+python -m src.fix_memory_dates memories --time 12:00:00 --apply
 ```
 
 ### Split files into smaller folders
 
 ```powershell
-python split_memories_into_folders.py memories
-python split_memories_into_folders.py memories --apply
+python -m src.split_memories_into_folders memories
+python -m src.split_memories_into_folders memories --apply
 ```
 
 ## Technical notes
