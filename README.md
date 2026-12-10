@@ -75,6 +75,12 @@ python build_fixed_memories.py --apply --assume-export-order --image-workers 4 -
 
 Keep `--video-workers 1` on slower computers; each video worker runs FFmpeg and uses substantial CPU/disk resources.
 
+While it runs, the terminal shows one live progress line with completed files, success/skipped/failed counts, processing rate, and elapsed time.
+```powershell
+example: Progress: 820/1,834 | success 790 | skipped 25 | failed 5 | previewed 0 | 42.6 files/min | 115s
+```
+ Full per-file details remain in `fixed_memories\processing.log`.
+
 The final files are created directly in:
 
 ```text
@@ -99,6 +105,8 @@ Get-Content fixed_memories\processing.log -Tail 50
 ```
 
 It is safe to run again: existing files in `fixed_memories` are skipped. A Snapchat proprietary `SCOF` overlay cannot be decoded as a PNG, so it is logged as failed rather than producing an incorrect output.
+
+When a file fails, the original main file and its overlay (if present) are copied to `failed_memories` for review. This does not change or remove files from `memories`.
 
 ## Repeat for a friend's export
 
