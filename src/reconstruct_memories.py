@@ -25,9 +25,9 @@ except ImportError:
     PngImagePlugin = None
     UnidentifiedImageError = OSError
 
-from embed_memory_dates import date_from_name
-from media_metadata import VIDEO_EXTENSIONS, ffmpeg_binary, ffmpeg_creation_time, set_file_dates, write_image_timestamp
-from processing_logger import ProcessingLogger
+from .embed_memory_dates import date_from_name
+from .media_metadata import VIDEO_EXTENSIONS, ffmpeg_binary, ffmpeg_creation_time, set_file_dates, write_image_timestamp
+from .processing_logger import ProcessingLogger
 
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}

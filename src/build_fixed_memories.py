@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
-from apply_history_metadata import (
+from .apply_history_metadata import (
     coordinates,
     all_html_entries,
     history_queues,
@@ -23,9 +23,9 @@ from apply_history_metadata import (
     write_image_gps,
     write_video_metadata,
 )
-from media_metadata import VIDEO_EXTENSIONS, ffmpeg_binary, set_file_dates, write_image_timestamp
-from processing_logger import ProcessingLogger
-from reconstruct_memories import reconstruct_image, reconstruct_video, temporary_path
+from .media_metadata import VIDEO_EXTENSIONS, ffmpeg_binary, set_file_dates, write_image_timestamp
+from .processing_logger import ProcessingLogger
+from .reconstruct_memories import reconstruct_image, reconstruct_video, temporary_path
 
 
 def output_path(source: Path, output_dir: Path) -> Path:
@@ -39,10 +39,46 @@ def overlay_for(source: Path) -> Path:
     return source.with_name(source.name[: -len(f"-main{source.suffix}")] + "-overlay.png")
 
 
-def progress(index: int, total: int, status: str, filename: str, detail: str = "") -> None:
-    """Show live work in the terminal; the complete detail remains in the log."""
-    suffix = f" - {detail}" if detail else ""
-    print(f"[{index:,}/{total:,}] {status:<9} {filename}{suffix}", flush=True)
+def copy_failed_files(source: Path, overlay: Path, failed_output: Path) -> str:
+    """Preserve failed source files for review without changing the originals."""
+    failed_output.mkdir(parents=True, exist_ok=True)
+    copied: list[str] = []
+    for path in (source, overlay):
+        if not path.is_file():
+            continue
+        destination = failed_output / path.name
+        if destination.exists():
+            copied.append(f"already exists: {destination}")
+            continue
+        shutil.copy2(path, destination)
+        copied.append(f"copied: {destination}")
+    return "; ".join(copied) or "no source or overlay file to copy"
+
+
+class ProgressReporter:
+    """Render one live terminal line; detailed events remain in processing.log."""
+
+    def __init__(self, total: int) -> None:
+        self.total = total
+        self.started = time.monotonic()
+        self.counts: Counter[str] = Counter()
+
+    def advance(self, status: str) -> None:
+        self.counts[status] += 1
+        completed = sum(self.counts.values())
+        elapsed = time.monotonic() - self.started
+        rate = completed / elapsed * 60 if elapsed else 0
+        print(
+            f"\rProgress: {completed:,}/{self.total:,} | "
+            f"success {self.counts['success']:,} | skipped {self.counts['skipped']:,} | "
+            f"failed {self.counts['failed']:,} | previewed {self.counts['previewed']:,} | "
+            f"{rate:.1f} files/min | {elapsed:.0f}s",
+            end="",
+            flush=True,
+        )
+
+    def finish(self) -> None:
+        print()
 
 
 def build_one(
@@ -51,6 +87,7 @@ def build_one(
     location: tuple[float, float] | None,
     pakistan_time: datetime,
     output_dir: Path,
+    failed_output: Path,
     apply: bool,
     ffmpeg: str | None,
     log: ProcessingLogger,
@@ -105,7 +142,11 @@ def build_one(
                 temp.unlink()
         except OSError:
             pass
-        log.event("FAILED", fields | {"error": traceback.format_exc().replace("\n", "\\n")})
+        try:
+            failed_copy = copy_failed_files(source, overlay, failed_output)
+        except OSError as error:
+             failed_copy = f"copy failed: {error}"        
+        log.event("FAILED", fields | {"error": traceback.format_exc().replace("\n", "\\n"), "failed_files": failed_copy})
         return "failed", kind
 
 
@@ -122,6 +163,7 @@ def main() -> int:
     parser.add_argument("--html", type=Path, action="append", help="Optional specific HTML file; repeat for multiple files. Default: all .html files under --media-dir")
     parser.add_argument("--history", type=Path, default=Path("json/memories_history.json"), help="Memories History JSON file")
     parser.add_argument("--output", type=Path, default=Path("fixed_memories"), help="Separate final output folder (default: fixed_memories)")
+    parser.add_argument("--failed-output", type=Path, default=Path("failed_memories"), help="Copy failed main/overlay pairs here (default: failed_memories)")
     parser.add_argument("--apply", action="store_true", help="Build files; otherwise preview only")
     parser.add_argument("--assume-export-order", action="store_true", help="Required with --apply because History JSON has no filenames")
     parser.add_argument("--image-workers", type=int, default=min(4, os.cpu_count() or 1), help="Independent image workers during --apply (default: 4 maximum)")
@@ -151,6 +193,7 @@ def main() -> int:
         queues = history_queues(args.history)
         ffmpeg = ffmpeg_binary()
         total = len(entries)
+        reporter = ProgressReporter(total)
         tasks: list[tuple[int, str, Path, datetime, tuple[float, float] | None, datetime]] = []
         for index, (filename, date) in enumerate(entries, start=1):
             paths = paths_by_filename.get(filename, [])
@@ -158,18 +201,18 @@ def main() -> int:
             if not paths:
                 stats["skipped"] += 1
                 log.event("SKIPPED", {"filename": filename, "reason": "file listed in HTML is not present"})
-                progress(index, total, "SKIPPED", filename, "file is not present")
+                reporter.advance("skipped")
                 continue
             if len(paths) != 1 or not kind:
                 stats["skipped"] += 1
                 log.event("SKIPPED", {"filename": filename, "reason": "ambiguous path or unsupported media type"})
-                progress(index, total, "SKIPPED", filename, "ambiguous path or unsupported type")
+                reporter.advance("skipped")
                 continue
             records = queues[(date, kind)]
             if not records:
                 stats["skipped"] += 1
                 log.event("SKIPPED", {"source": paths[0], "reason": "no remaining History JSON record for this date/type"})
-                progress(index, total, "SKIPPED", filename, "no matching History record")
+                reporter.advance("skipped")
                 continue
             record = records.popleft()
             captured_utc = record["captured_utc"]
@@ -178,12 +221,12 @@ def main() -> int:
 
         def process_task(task: tuple[int, str, Path, datetime, tuple[float, float] | None, datetime]) -> tuple[tuple[int, str, Path, datetime, tuple[float, float] | None, datetime], tuple[str, str]]:
             _, _, source, captured_utc, location, pakistan_time = task
-            return task, build_one(source, captured_utc, location, pakistan_time, args.output, args.apply, ffmpeg, log)
+            return task, build_one(source, captured_utc, location, pakistan_time, args.output, args.failed_output, args.apply, ffmpeg, log)
 
         def finish(task: tuple[int, str, Path, datetime, tuple[float, float] | None, datetime], result: tuple[str, str]) -> None:
-            index, filename, source, _, _, _ = task
+            _, _, _, _, _, _ = task
             record_result(stats, result)
-            progress(index, total, result[0].upper(), filename, "overlay applied" if overlay_for(source).is_file() and result[0] == "success" else "")
+            reporter.advance(result[0])
 
         if not args.apply:
             for task in tasks:
@@ -202,6 +245,7 @@ def main() -> int:
                 for future in as_completed(futures):
                     task, result = future.result()
                     finish(task, result)
+        reporter.finish()
         duration = time.monotonic() - started
         summary = {
             "html_files": len(html_files), "html_entries": len(entries), "success_images": stats["success_images"], "success_videos": stats["success_videos"],

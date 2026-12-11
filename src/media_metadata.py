@@ -66,7 +66,7 @@ def write_image_timestamp(source: Path, destination: Path, captured: datetime) -
 
 
 def ffmpeg_binary() -> str | None:
-    local = Path(__file__).with_name("tools") / "ffmpeg.exe"
+    local = Path(__file__).parent.parent / "tools" / "ffmpeg.exe"
     return str(local) if local.is_file() else shutil.which("ffmpeg")
 
 

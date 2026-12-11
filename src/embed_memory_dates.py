@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 import re
 
-from media_metadata import VIDEO_EXTENSIONS, ffmpeg_binary, rewrite_video_timestamp, set_file_dates, write_image_timestamp
+from .media_metadata import VIDEO_EXTENSIONS, ffmpeg_binary, rewrite_video_timestamp, set_file_dates, write_image_timestamp
 
 
 NAME_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})_[0-9a-f-]+-(?:main|overlay)\.", re.I)

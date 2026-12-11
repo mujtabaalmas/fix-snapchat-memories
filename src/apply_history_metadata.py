@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import piexif
 
-from media_metadata import PIEXIF_EXTENSIONS, VIDEO_EXTENSIONS, ffmpeg_binary, ffmpeg_creation_time, set_file_dates, write_image_timestamp
+from .media_metadata import PIEXIF_EXTENSIONS, VIDEO_EXTENSIONS, ffmpeg_binary, ffmpeg_creation_time, set_file_dates, write_image_timestamp
 
 
 DATE_TEXT = re.compile(r"^\d{4}-\d{2}-\d{2}$")

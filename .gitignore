@@ -1,6 +1,7 @@
 /venv
 /memories
 /fixed_memories
+/failed_memories
 /json
 /html
 /.zip
@@ -10,3 +11,4 @@
 /test-metadata
 /test-reconstructed
 /tools
+__pycache__/
