@@ -142,7 +142,10 @@ def build_one(
                 temp.unlink()
         except OSError:
             pass
-        failed_copy = copy_failed_files(source, overlay, failed_output)
+        try:
+            failed_copy = copy_failed_files(source, overlay, failed_output)
+        except OSError as error:
+             failed_copy = f"copy failed: {error}"        
         log.event("FAILED", fields | {"error": traceback.format_exc().replace("\n", "\\n"), "failed_files": failed_copy})
         return "failed", kind
 
