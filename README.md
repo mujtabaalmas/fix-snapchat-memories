@@ -1,7 +1,7 @@
 # Snapchat Memories Tools
 
-## Windows app (no Python required)
-
+### Windows app (no Python required)
+![snapchat memories fixer](src/snapchat_memories_fixer.png)            
 For friends or non-technical users, download `SnapchatMemoriesFixer-Setup.exe`
 from this repository's **Releases** page, run the installer, then open
 **Snapchat Memories Fixer** from the Start menu. Choose the downloaded Snapchat
