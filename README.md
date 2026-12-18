@@ -1,5 +1,31 @@
 # Snapchat Memories Tools
 
+## Windows app (no Python required)
+
+For friends or non-technical users, download `SnapchatMemoriesFixer-Setup.exe`
+from this repository's **Releases** page, run the installer, then open
+**Snapchat Memories Fixer** from the Start menu. Choose the downloaded Snapchat
+ZIP and a destination folder. The app safely checks and extracts the ZIP, shows
+each processing step, and writes a new timestamped folder containing:
+
+```text
+Snapchat_Memories_YYYYMMDD_HHMMSS/
+  extracted_export/  # the ZIP contents retained unchanged
+  fixed_memories/    # corrected final media
+  failed_memories/   # only files that need review
+```
+
+Python, FFmpeg, and the project source are packaged inside the installer; users
+do not need to install any developer tools. The first published installer is
+created by the **Build Windows installer** GitHub Actions workflow. Run it
+manually to download a test artifact, or publish a GitHub Release to attach the
+installer automatically. Windows may show a SmartScreen warning until the EXE
+is code-signed; only install the installer downloaded from your own Release.
+
+The app asks for confirmation before writing output because Snapchat History has
+no media filenames. Matching is based on the export's order within its date and
+media type, exactly as described below.
+
 Use these tools to create a new `fixed_memories` folder with the correct Snapchat History date, Pakistan time, available GPS location, and overlay reconstruction. Your original `memories` folder is not changed by the recommended workflow.
 
 ## Recommended order: create `fixed_memories`

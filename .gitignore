@@ -12,3 +12,6 @@
 /test-reconstructed
 /tools
 __pycache__/
+/build/
+/dist/
+/dist-installer/

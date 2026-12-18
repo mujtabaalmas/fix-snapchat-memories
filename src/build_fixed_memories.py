@@ -12,6 +12,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 from .apply_history_metadata import (
     coordinates,
@@ -58,24 +59,26 @@ def copy_failed_files(source: Path, overlay: Path, failed_output: Path) -> str:
 class ProgressReporter:
     """Render one live terminal line; detailed events remain in processing.log."""
 
-    def __init__(self, total: int) -> None:
+    def __init__(self, total: int, callback: Callable[[dict[str, object]], None] | None = None) -> None:
         self.total = total
         self.started = time.monotonic()
         self.counts: Counter[str] = Counter()
+        self.callback = callback
 
     def advance(self, status: str) -> None:
         self.counts[status] += 1
         completed = sum(self.counts.values())
         elapsed = time.monotonic() - self.started
         rate = completed / elapsed * 60 if elapsed else 0
-        print(
-            f"\rProgress: {completed:,}/{self.total:,} | "
+        message = (
+            f"Progress: {completed:,}/{self.total:,} | "
             f"success {self.counts['success']:,} | skipped {self.counts['skipped']:,} | "
             f"failed {self.counts['failed']:,} | previewed {self.counts['previewed']:,} | "
-            f"{rate:.1f} files/min | {elapsed:.0f}s",
-            end="",
-            flush=True,
+            f"{rate:.1f} files/min | {elapsed:.0f}s"
         )
+        print(f"\r{message}", end="", flush=True)
+        if self.callback:
+            self.callback({"completed": completed, "total": self.total, "status": status, "message": message})
 
     def finish(self) -> None:
         print()
@@ -157,7 +160,7 @@ def record_result(stats: Counter[str], result: tuple[str, str]) -> None:
         stats[f"success_{kind}s"] += 1
 
 
-def main() -> int:
+def main(argv: list[str] | None = None, progress_callback: Callable[[dict[str, object]], None] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build a separate, metadata-correct final Snapchat Memories folder.")
     parser.add_argument("--media-dir", type=Path, default=Path("memories"), help="Downloaded Memories folder (default: memories)")
     parser.add_argument("--html", type=Path, action="append", help="Optional specific HTML file; repeat for multiple files. Default: all .html files under --media-dir")
@@ -168,7 +171,7 @@ def main() -> int:
     parser.add_argument("--assume-export-order", action="store_true", help="Required with --apply because History JSON has no filenames")
     parser.add_argument("--image-workers", type=int, default=min(4, os.cpu_count() or 1), help="Independent image workers during --apply (default: 4 maximum)")
     parser.add_argument("--video-workers", type=int, default=1, help="Concurrent FFmpeg video workers during --apply (default: 1)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not args.media_dir.is_dir() or not args.history.is_file():
         parser.error("--media-dir must be a folder and --history must be a file")
     if args.html and any(not html_path.is_file() for html_path in args.html):
@@ -193,7 +196,7 @@ def main() -> int:
         queues = history_queues(args.history)
         ffmpeg = ffmpeg_binary()
         total = len(entries)
-        reporter = ProgressReporter(total)
+        reporter = ProgressReporter(total, progress_callback)
         tasks: list[tuple[int, str, Path, datetime, tuple[float, float] | None, datetime]] = []
         for index, (filename, date) in enumerate(entries, start=1):
             paths = paths_by_filename.get(filename, [])
