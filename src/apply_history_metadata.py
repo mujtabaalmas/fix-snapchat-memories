@@ -15,7 +15,6 @@ import logging
 import os
 import re
 import shutil
-import subprocess
 import time
 import traceback
 from collections import Counter, defaultdict, deque
@@ -26,7 +25,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import piexif
 
-from .media_metadata import PIEXIF_EXTENSIONS, VIDEO_EXTENSIONS, ffmpeg_binary, ffmpeg_creation_time, set_file_dates, write_image_timestamp
+from .media_metadata import PIEXIF_EXTENSIONS, VIDEO_EXTENSIONS, ffmpeg_binary, ffmpeg_creation_time, run_ffmpeg, set_file_dates, write_image_timestamp
 
 
 DATE_TEXT = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -179,7 +178,7 @@ def write_video_metadata(path: Path, captured_utc: datetime, location: tuple[flo
         command.extend(["-metadata", f"location={iso6709}", "-metadata", f"com.apple.quicktime.location.ISO={iso6709}"])
     command.extend(["-movflags", "use_metadata_tags", str(temp)])
     try:
-        subprocess.run(command, text=True, capture_output=True, check=True)
+        run_ffmpeg(command)
         temp.replace(path)
     finally:
         if temp.exists():
