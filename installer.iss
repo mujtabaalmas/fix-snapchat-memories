@@ -6,7 +6,7 @@
 AppId={{C9C036DD-ECD7-4BEB-AE3D-DBAF7DF66553}
 AppName={#AppName}
 AppVersion={#AppVersion}
-DefaultDirName={autopf}\{#AppName}
+DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
 OutputDir=dist-installer
 OutputBaseFilename=SnapchatMemoriesFixer-Setup
