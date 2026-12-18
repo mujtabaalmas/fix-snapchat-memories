@@ -18,6 +18,11 @@ jobs:
           python-version: '3.12'
       - name: Install Python packaging dependencies
         run: python -m pip install -r requirements-build.txt
+      - name: Run application tests
+        run: |
+          python -m py_compile desktop_app.py src/desktop_app.py
+          python -c "import src.desktop_app; print('Desktop application import: OK')"
+          python -m unittest src.test_processing_logger
       - name: Install FFmpeg and Inno Setup
         run: choco install ffmpeg innosetup -y --no-progress
       - name: Build self-contained application
@@ -25,7 +30,12 @@ jobs:
         run: |
           $ffmpeg = Get-ChildItem "$env:ChocolateyInstall\lib" -Recurse -Filter ffmpeg.exe | Select-Object -First 1 -ExpandProperty FullName
           if (-not $ffmpeg) { throw "Could not locate the installed FFmpeg binary" }
-          pyinstaller --noconfirm --clean --onefile --windowed --name SnapchatMemoriesFixer --paths . --collect-submodules src --add-binary "$ffmpeg;tools" desktop_app.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name SnapchatMemoriesFixer --paths . --hidden-import src.desktop_app --collect-submodules src --add-binary "$ffmpeg;tools" desktop_app.py
+      - name: Verify packaged application modules
+        shell: pwsh
+        run: |
+          $contents = pyi-archive_viewer -r dist\SnapchatMemoriesFixer.exe
+          if ($contents -notmatch 'src\.desktop_app') { throw 'The desktop application module was not bundled.' }
       - name: Build installer
         run: iscc installer.iss
       - name: Upload installer artifact
