@@ -160,7 +160,11 @@ def record_result(stats: Counter[str], result: tuple[str, str]) -> None:
         stats[f"success_{kind}s"] += 1
 
 
-def main(argv: list[str] | None = None, progress_callback: Callable[[dict[str, object]], None] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    progress_callback: Callable[[dict[str, object]], None] | None = None,
+    pause_wait_callback: Callable[[], None] | None = None,
+) -> int:
     parser = argparse.ArgumentParser(description="Build a separate, metadata-correct final Snapchat Memories folder.")
     parser.add_argument("--media-dir", type=Path, default=Path("memories"), help="Downloaded Memories folder (default: memories)")
     parser.add_argument("--html", type=Path, action="append", help="Optional specific HTML file; repeat for multiple files. Default: all .html files under --media-dir")
@@ -223,6 +227,8 @@ def main(argv: list[str] | None = None, progress_callback: Callable[[dict[str, o
             tasks.append((index, filename, paths[0], captured_utc, coordinates(record["location"]), captured_utc.astimezone(pakistan_timezone)))
 
         def process_task(task: tuple[int, str, Path, datetime, tuple[float, float] | None, datetime]) -> tuple[tuple[int, str, Path, datetime, tuple[float, float] | None, datetime], tuple[str, str]]:
+            if pause_wait_callback:
+                pause_wait_callback()
             _, _, source, captured_utc, location, pakistan_time = task
             return task, build_one(source, captured_utc, location, pakistan_time, args.output, args.failed_output, args.apply, ffmpeg, log)
 

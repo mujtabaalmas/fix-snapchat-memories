@@ -61,6 +61,10 @@ class MemoriesApp(tk.Tk):
         self.zip_path = tk.StringVar()
         self.destination = tk.StringVar()
         self.confirmed = tk.BooleanVar()
+        self.image_workers = tk.IntVar(value=4)
+        self.video_workers = tk.IntVar(value=1)
+        self.run_gate = threading.Event()
+        self.run_gate.set()
         self.events: queue.Queue[tuple[str, object]] = queue.Queue()
         self._build_screen()
         self.after(100, self._drain_events)
@@ -75,16 +79,27 @@ class MemoriesApp(tk.Tk):
         ttk.Label(content, text="Choose your downloaded Snapchat ZIP. Your original ZIP and its files are never changed.", wraplength=650).grid(columnspan=3, row=1, pady=(4, 18), sticky="w")
         self._path_row(content, 2, "Snapchat export ZIP", self.zip_path, self._choose_zip)
         self._path_row(content, 3, "Save results in", self.destination, self._choose_destination)
-        ttk.Checkbutton(content, variable=self.confirmed, text="I understand matching uses Snapchat export order; create the corrected files.").grid(columnspan=3, row=4, pady=(12, 10), sticky="w")
+        workers = ttk.Frame(content)
+        workers.grid(columnspan=3, row=4, pady=(8, 2), sticky="w")
+        ttk.Label(workers, text="Image workers").grid(column=0, row=0, padx=(0, 6))
+        self.image_workers_input = ttk.Spinbox(workers, from_=1, to=32, width=5, textvariable=self.image_workers)
+        self.image_workers_input.grid(column=1, row=0, padx=(0, 18))
+        ttk.Label(workers, text="Video workers").grid(column=2, row=0, padx=(0, 6))
+        self.video_workers_input = ttk.Spinbox(workers, from_=1, to=8, width=5, textvariable=self.video_workers)
+        self.video_workers_input.grid(column=3, row=0)
+        ttk.Label(content, text="Videos use much more CPU and disk; keep video workers at 1 unless your PC is powerful.", wraplength=650).grid(columnspan=3, row=5, sticky="w")
+        ttk.Checkbutton(content, variable=self.confirmed, text="I understand matching uses Snapchat export order; create the corrected files.").grid(columnspan=3, row=6, pady=(8, 10), sticky="w")
         self.start_button = ttk.Button(content, text="Process ZIP", command=self._start)
-        self.start_button.grid(columnspan=3, row=5, sticky="ew")
-        self.progress = ttk.Progressbar(content, mode="indeterminate")
-        self.progress.grid(columnspan=3, row=6, pady=(12, 4), sticky="ew")
+        self.start_button.grid(column=0, columnspan=2, row=7, sticky="ew")
+        self.pause_button = ttk.Button(content, text="Pause", command=self._toggle_pause, state="disabled")
+        self.pause_button.grid(column=2, row=7, padx=(8, 0), sticky="ew")
+        self.progress = ttk.Progressbar(content, mode="determinate", maximum=100)
+        self.progress.grid(columnspan=3, row=8, pady=(12, 4), sticky="ew")
         self.status = tk.StringVar(value="Waiting for a Snapchat ZIP.")
-        ttk.Label(content, textvariable=self.status, wraplength=650).grid(columnspan=3, row=7, sticky="w")
+        ttk.Label(content, textvariable=self.status, wraplength=650).grid(columnspan=3, row=9, sticky="w")
         self.log = tk.Text(content, height=13, state="disabled", wrap="word")
-        self.log.grid(columnspan=3, row=8, pady=(8, 0), sticky="nsew")
-        content.rowconfigure(8, weight=1)
+        self.log.grid(columnspan=3, row=10, pady=(8, 0), sticky="nsew")
+        content.rowconfigure(10, weight=1)
 
     def _path_row(self, parent: ttk.Frame, row: int, label: str, value: tk.StringVar, command: callable) -> None:
         ttk.Label(parent, text=label).grid(column=0, row=row, padx=(0, 8), pady=5, sticky="w")
@@ -113,14 +128,37 @@ class MemoriesApp(tk.Tk):
         if not self.confirmed.get():
             messagebox.showwarning("Confirmation required", "Confirm the export-order matching before creating files.")
             return
+        try:
+            image_workers, video_workers = int(self.image_workers.get()), int(self.video_workers.get())
+        except tk.TclError:
+            messagebox.showerror("Invalid workers", "Worker counts must be whole numbers.")
+            return
+        if not 1 <= image_workers <= 32 or not 1 <= video_workers <= 8:
+            messagebox.showerror("Invalid workers", "Choose 1–32 image workers and 1–8 video workers.")
+            return
+        self.run_gate.set()
         self.start_button.configure(state="disabled")
+        self.pause_button.configure(state="normal", text="Pause")
+        self.image_workers_input.configure(state="disabled")
+        self.video_workers_input.configure(state="disabled")
+        self.progress.configure(mode="indeterminate")
         self.progress.start(12)
-        threading.Thread(target=self._run, args=(archive, destination), daemon=True).start()
+        threading.Thread(target=self._run, args=(archive, destination, image_workers, video_workers), daemon=True).start()
+
+    def _toggle_pause(self) -> None:
+        if self.run_gate.is_set():
+            self.run_gate.clear()
+            self.pause_button.configure(text="Resume")
+            self.status.set("Pause requested. Current file will finish; new files will wait.")
+        else:
+            self.run_gate.set()
+            self.pause_button.configure(text="Pause")
+            self.status.set("Resuming processing…")
 
     def _report(self, message: str) -> None:
         self.events.put(("status", message))
 
-    def _run(self, archive: Path, destination: Path) -> None:
+    def _run(self, archive: Path, destination: Path, image_workers: int, video_workers: int) -> None:
         try:
             run_folder = destination / f"Snapchat_Memories_{datetime.now():%Y%m%d_%H%M%S_%f}"
             extracted = run_folder / "extracted_export"
@@ -134,7 +172,8 @@ class MemoriesApp(tk.Tk):
             result = build_memories([
                 "--media-dir", str(media_dir), "--history", str(history), "--output", str(output),
                 "--failed-output", str(failed), "--apply", "--assume-export-order",
-            ], progress_callback=lambda progress: self._report(str(progress["message"])))
+                "--image-workers", str(image_workers), "--video-workers", str(video_workers),
+            ], progress_callback=lambda progress: self.events.put(("progress", progress)), pause_wait_callback=self.run_gate.wait)
             if result:
                 raise RuntimeError("Some files could not be processed. Review processing.log and failed_memories.")
             self.events.put(("complete", run_folder))
@@ -154,13 +193,26 @@ class MemoriesApp(tk.Tk):
                 elif kind == "complete":
                     self.progress.stop()
                     self.start_button.configure(state="normal")
+                    self.pause_button.configure(state="disabled")
+                    self.image_workers_input.configure(state="normal")
+                    self.video_workers_input.configure(state="normal")
+                    self.progress.configure(mode="determinate", value=self.progress.cget("maximum"))
                     self.status.set("Completed successfully.")
                     messagebox.showinfo("Completed", f"Your corrected library is ready:\n{value / 'fixed_memories'}")
                 elif kind == "error":
                     self.progress.stop()
                     self.start_button.configure(state="normal")
+                    self.pause_button.configure(state="disabled")
+                    self.image_workers_input.configure(state="normal")
+                    self.video_workers_input.configure(state="normal")
                     self.status.set("Processing stopped. See the message for details.")
                     messagebox.showerror("Processing stopped", str(value).split("\n\n", 1)[0])
+                elif kind == "progress":
+                    progress = value
+                    assert isinstance(progress, dict)
+                    self.progress.stop()
+                    self.progress.configure(mode="determinate", maximum=int(progress["total"]), value=int(progress["completed"]))
+                    self.status.set(str(progress["message"]))
         except queue.Empty:
             pass
         self.after(100, self._drain_events)

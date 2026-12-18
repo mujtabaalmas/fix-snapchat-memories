@@ -16,6 +16,14 @@ VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v"}
 PIEXIF_EXTENSIONS = {".jpg", ".jpeg", ".webp"}
 
 
+def run_ffmpeg(command: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run FFmpeg without opening a console window from the desktop app."""
+    options: dict[str, object] = {"text": True, "capture_output": True, "check": True}
+    if os.name == "nt":
+        options["creationflags"] = subprocess.CREATE_NO_WINDOW
+    return subprocess.run(command, **options)  # type: ignore[arg-type]
+
+
 def set_windows_creation_time(path: Path, timestamp: float) -> None:
     """Set Windows Date created without changing the media contents."""
     if os.name != "nt":
@@ -84,7 +92,7 @@ def rewrite_video_timestamp(path: Path, captured: datetime, ffmpeg: str) -> str:
         "-movflags", "use_metadata_tags", str(temp),
     ]
     try:
-        subprocess.run(command, text=True, capture_output=True, check=True)
+        run_ffmpeg(command)
         temp.replace(path)
     finally:
         if temp.exists():

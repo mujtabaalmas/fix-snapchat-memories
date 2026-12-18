@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import subprocess
 import time
 import traceback
 from collections import Counter
@@ -26,7 +25,7 @@ except ImportError:
     UnidentifiedImageError = OSError
 
 from .embed_memory_dates import date_from_name
-from .media_metadata import VIDEO_EXTENSIONS, ffmpeg_binary, ffmpeg_creation_time, set_file_dates, write_image_timestamp
+from .media_metadata import VIDEO_EXTENSIONS, ffmpeg_binary, ffmpeg_creation_time, run_ffmpeg, set_file_dates, write_image_timestamp
 from .processing_logger import ProcessingLogger
 
 
@@ -165,7 +164,7 @@ def reconstruct_video(source: Path, overlay: Path, destination: Path, captured: 
         "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p",
         "-c:a", "copy", "-movflags", "use_metadata_tags", "-shortest", str(temp),
     ]
-    subprocess.run(command, text=True, capture_output=True, check=True)
+    run_ffmpeg(command)
     return "FFmpeg proportionally fitted/centered the overlay, copied source metadata/audio, and wrote container creation_time"
 
 
