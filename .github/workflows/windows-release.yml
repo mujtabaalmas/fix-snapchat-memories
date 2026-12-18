@@ -25,7 +25,12 @@ jobs:
         run: |
           $ffmpeg = Get-ChildItem "$env:ChocolateyInstall\lib" -Recurse -Filter ffmpeg.exe | Select-Object -First 1 -ExpandProperty FullName
           if (-not $ffmpeg) { throw "Could not locate the installed FFmpeg binary" }
-          pyinstaller --noconfirm --clean --onefile --windowed --name SnapchatMemoriesFixer --paths . --collect-submodules src --add-binary "$ffmpeg;tools" desktop_app.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name SnapchatMemoriesFixer --paths . --hidden-import src.desktop_app --collect-submodules src --add-binary "$ffmpeg;tools" desktop_app.py
+      - name: Verify packaged application modules
+        shell: pwsh
+        run: |
+          $contents = pyi-archive_viewer -r dist\SnapchatMemoriesFixer.exe
+          if ($contents -notmatch 'src\.desktop_app') { throw 'The desktop application module was not bundled.' }
       - name: Build installer
         run: iscc installer.iss
       - name: Upload installer artifact
