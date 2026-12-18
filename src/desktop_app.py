@@ -122,7 +122,7 @@ class MemoriesApp(tk.Tk):
 
     def _run(self, archive: Path, destination: Path) -> None:
         try:
-            run_folder = destination / f"Snapchat_Memories_{datetime.now():%Y%m%d_%H%M%S}"
+run_folder = destination / f"Snapchat_Memories_{datetime.now():%Y%m%d_%H%M%S_%f}"
             extracted = run_folder / "extracted_export"
             output = run_folder / "fixed_memories"
             failed = run_folder / "failed_memories"
