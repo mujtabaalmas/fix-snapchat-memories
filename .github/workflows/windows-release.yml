@@ -25,7 +25,7 @@ jobs:
         run: |
           $ffmpeg = Get-ChildItem "$env:ChocolateyInstall\lib" -Recurse -Filter ffmpeg.exe | Select-Object -First 1 -ExpandProperty FullName
           if (-not $ffmpeg) { throw "Could not locate the installed FFmpeg binary" }
-          pyinstaller --noconfirm --clean --onefile --windowed --name SnapchatMemoriesFixer --add-binary "$ffmpeg;tools" desktop_app.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name SnapchatMemoriesFixer --paths . --collect-submodules src --add-binary "$ffmpeg;tools" desktop_app.py
       - name: Build installer
         run: iscc installer.iss
       - name: Upload installer artifact
